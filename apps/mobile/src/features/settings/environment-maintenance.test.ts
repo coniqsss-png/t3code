@@ -77,13 +77,9 @@ describe("environment release checks", () => {
           : new Response(null, { status: 403 }),
       ),
     );
-    expect(await findEnvironmentUpdate("1.0.0-nightly.20260923.1", signal)).toBe(
-      "1.0.0-nightly.20260924.2",
-    );
+    expect(await findEnvironmentUpdate("1.0.0-nightly.20260923.1", signal)).toBeNull();
     expect(await findEnvironmentUpdate("1.0.0-nightly.20260924.2", signal)).toBeNull();
-    expect(await findEnvironmentUpdate("1.0.0-preview.20260923.1", signal)).toBe(
-      "1.0.0-preview.20260924.3",
-    );
+    expect(await findEnvironmentUpdate("1.0.0-preview.20260923.1", signal)).toBeNull();
     expect(await findEnvironmentUpdate("1.0.0-preview.20260925.1", signal)).toBeNull();
   });
 });

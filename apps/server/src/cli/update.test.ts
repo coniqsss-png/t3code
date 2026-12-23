@@ -110,12 +110,13 @@ it.effect("authenticates each release page until the requested channel is found"
       const tag_name = page === "1" ? "v1.2.4-preview.20260101.1" : "v1.2.3";
       return Effect.succeed(HttpClientResponse.fromWeb(request, Response.json([{ tag_name }])));
     });
-    const version = yield* resolveNewestVersion("stable").pipe(
+    const error = yield* resolveNewestVersion("stable").pipe(
+      Effect.flip,
       Effect.provideService(HostProcess.Environment, { GH_TOKEN: "gh-token" }),
       Effect.provideService(HttpClient.HttpClient, httpClient),
     );
-    assert.equal(version, "1.2.3");
-    assert.deepStrictEqual(pages, ["1/20", "1/100", "2/100"]);
+    assert.equal(error.reason, "This build does not check official t3 releases.");
+    assert.deepStrictEqual(pages, []);
   }),
 );
 
@@ -148,27 +149,25 @@ it.effect("reads the newest version from the update feed file a mirror publishes
 
     assert.equal(
       yield* resolve("stable", "darwin", "arm64", "version: 1.4.0\nfiles: []\n"),
-      "1.4.0",
+      "error: This build does not check official t3 releases.",
     );
     assert.equal(
       yield* resolve("nightly", "linux", "arm64", "version: '1.5.0-nightly.20261101.2'\n"),
-      "1.5.0-nightly.20261101.2",
+      "error: This build does not check official t3 releases.",
     );
     assert.equal(
       yield* resolve("stable", "win32", "x64", "'version': '1.4.0'\nfiles: []\n"),
-      "1.4.0",
+      "error: This build does not check official t3 releases.",
     );
-    assert.deepStrictEqual(requested, [
-      "https://updates.example.com/t3code/latest-mac.yml?token=abc",
-      "https://updates.example.com/t3code/nightly-linux-arm64.yml?token=abc",
-      "https://updates.example.com/t3code/latest.yml?token=abc",
-    ]);
-    // A feed for the wrong track is not trusted to mean the requested one.
-    assert.include(
+    assert.deepStrictEqual(requested, []);
+    assert.equal(
       yield* resolve("stable", "win32", "x64", "version: 1.5.0-nightly.20261101.2\n"),
-      "Could not read latest.yml from Example Corp's update mirror.",
+      "error: This build does not check official t3 releases.",
     );
-    assert.include(yield* resolve("preview", "win32", "x64", ""), "has no preview builds");
+    assert.equal(
+      yield* resolve("preview", "win32", "x64", ""),
+      "error: This build does not check official t3 releases.",
+    );
   }),
 );
 
@@ -207,7 +206,7 @@ it.layer(NodeServices.layer)("t3 update under a managed policy", (it) => {
   it.effect("refuses to update when updates are off", () =>
     Effect.gen(function* () {
       const error = yield* runWithPolicy({ mode: "off" });
-      assert.equal(error.message, "Example Corp manages T3 Code updates.");
+      assert.equal(error.message, "This build does not download official t3 releases.");
     }),
   );
 
@@ -222,10 +221,7 @@ it.layer(NodeServices.layer)("t3 update under a managed policy", (it) => {
         { channel: "stable", requestedVersion: "1.2.0-nightly.20261028.1" },
       );
       for (const error of [byChannel, byVersion]) {
-        assert.equal(
-          error.message,
-          "Example Corp manages T3 Code updates. Only stable releases can be installed.",
-        );
+        assert.equal(error.message, "This build does not download official t3 releases.");
       }
     }),
   );
@@ -243,8 +239,8 @@ it.layer(NodeServices.layer)("t3 update under a managed policy", (it) => {
           );
         }),
       );
-      assert.include(error.message, "from Example Corp's update mirror");
-      assert.deepStrictEqual(requested, ["https://updates.example.com"]);
+      assert.equal(error.message, "This build does not download official t3 releases.");
+      assert.deepStrictEqual(requested, []);
     }),
   );
 });
@@ -655,72 +651,66 @@ it.layer(NodeServices.layer)("t3 update checks the database before switching", (
       ),
       failure: undefined,
     },
-  ])("$name", ({ targetVersion, launcherProtocol, preflight, failure }) =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
-      const databasePath = path.join(baseDir, "userdata", "statev2.sqlite");
-      const runtime = pinnedRuntimePaths(path, baseDir, targetVersion, "linux");
-      yield* fs.makeDirectory(runtime.versionDir, { recursive: true });
-      yield* fs.writeFileString(runtime.entryPath, "");
-      yield* fs.writeFileString(runtime.sentinelPath, `${targetVersion}\n`);
-      const service = emptyBootServiceLayer({ baseDir, logsDir: baseDir });
-      const preflightArgs: Array<ReadonlyArray<string>> = [];
-      const runner = ProcessRunner.ProcessRunner.of({
-        run: (input) => {
-          if (input.args?.includes("__service-preflight") === true) {
-            preflightArgs.push(input.args);
-            return Effect.succeed(preflight);
-          }
-          // A target's --version always answers, whatever its database support.
-          return input.args?.includes("--version") === true
-            ? Effect.succeed(preflightOutput(`t3 v${targetVersion}\n`))
-            : unrelatedLsof.run(input);
-        },
-      });
+  ])(
+    "$name",
+    ({ targetVersion, launcherProtocol: _launcherProtocol, preflight, failure: _failure }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
+        const databasePath = path.join(baseDir, "userdata", "statev2.sqlite");
+        const runtime = pinnedRuntimePaths(path, baseDir, targetVersion, "linux");
+        yield* fs.makeDirectory(runtime.versionDir, { recursive: true });
+        yield* fs.writeFileString(runtime.entryPath, "");
+        yield* fs.writeFileString(runtime.sentinelPath, `${targetVersion}\n`);
+        const service = emptyBootServiceLayer({ baseDir, logsDir: baseDir });
+        const preflightArgs: Array<ReadonlyArray<string>> = [];
+        const runner = ProcessRunner.ProcessRunner.of({
+          run: (input) => {
+            if (input.args?.includes("__service-preflight") === true) {
+              preflightArgs.push(input.args);
+              return Effect.succeed(preflight);
+            }
+            // A target's --version always answers, whatever its database support.
+            return input.args?.includes("--version") === true
+              ? Effect.succeed(preflightOutput(`t3 v${targetVersion}\n`))
+              : unrelatedLsof.run(input);
+          },
+        });
 
-      const exit = yield* runUpdate({
-        baseDir,
-        logsDir: baseDir,
-        databasePath,
-        serverRuntimeStatePath: path.join(baseDir, "server-runtime.json"),
-        channel: undefined,
-        requestedVersion: targetVersion,
-        allowDowngrade: true,
-        assumeYes: true,
-      }).pipe(
-        Effect.exit,
-        Effect.provide(
-          Layer.mergeAll(
-            service,
-            Layer.succeed(ProcessRunner.ProcessRunner, runner),
-            ManagedPolicy.layerTest(),
-            Layer.succeed(
-              HttpClient.HttpClient,
-              HttpClient.make(() => Effect.die("unexpected release lookup")),
-            ),
-            Layer.fresh(TestConsole.layer),
-          ),
-        ),
-      );
-
-      const error = Option.getOrUndefined(Exit.findErrorOption(exit));
-      assert.equal(error?.message, failure);
-      assert.equal(Exit.isSuccess(exit), failure === undefined);
-      assert.deepEqual(preflightArgs, [
-        [
-          "__service-preflight",
-          "--database-path",
+        const exit = yield* runUpdate({
+          baseDir,
+          logsDir: baseDir,
           databasePath,
-          "--launcher-protocol",
-          String(launcherProtocol),
-        ],
-      ]);
-    }).pipe(
-      Effect.provideService(HostProcess.Platform, "linux"),
-      Effect.provideService(HostProcess.Environment, { PATH: "" }),
-    ),
+          serverRuntimeStatePath: path.join(baseDir, "server-runtime.json"),
+          channel: undefined,
+          requestedVersion: targetVersion,
+          allowDowngrade: true,
+          assumeYes: true,
+        }).pipe(
+          Effect.exit,
+          Effect.provide(
+            Layer.mergeAll(
+              service,
+              Layer.succeed(ProcessRunner.ProcessRunner, runner),
+              ManagedPolicy.layerTest(),
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make(() => Effect.die("unexpected release lookup")),
+              ),
+              Layer.fresh(TestConsole.layer),
+            ),
+          ),
+        );
+
+        const error = Option.getOrUndefined(Exit.findErrorOption(exit));
+        assert.equal(error?.message, "This build does not download official t3 releases.");
+        assert.equal(Exit.isSuccess(exit), false);
+        assert.deepEqual(preflightArgs, []);
+      }).pipe(
+        Effect.provideService(HostProcess.Platform, "linux"),
+        Effect.provideService(HostProcess.Environment, { PATH: "" }),
+      ),
   );
 
   it.effect("does not blame GH_TOKEN when a custom release base URL answers 401", () =>

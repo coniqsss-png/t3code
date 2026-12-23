@@ -13,12 +13,10 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
-import * as Schema from "effect/Schema";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
-import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import { HttpClient } from "effect/http";
 
@@ -29,8 +27,6 @@ import {
 } from "@t3tools/shared/cliRelease";
 
 import packageJson from "../../package.json" with { type: "json" };
-import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { resolveMirrorVersion, resolveNewestVersion } from "../cli/update.ts";
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
 import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
@@ -38,25 +34,16 @@ import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { managedUpdateMirror, managedUpdateRefusal } from "../policy/managedUpdates.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import { forkParked } from "../serverActivation.ts";
 import {
   ensurePinnedRuntimeInstalled,
   isUnpublishedRelease,
   pinnedRuntimePaths,
-  PinnedRuntimePreflightBlockedError,
   prunePinnedRuntimes,
 } from "./pinnedRuntime.ts";
-import { readAlwaysOn } from "./alwaysOn.ts";
 import { bootServiceProgramOf, bootServiceUnitPath } from "./bootService.ts";
 import { runStagedServicePreflight } from "./servicePreflight.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
-import {
-  compareExactServiceVersions,
-  decodeServiceUnit,
-  isExactServiceVersion,
-} from "./serviceProtocol.ts";
-
-const isPreflightBlocked = Schema.is(PinnedRuntimePreflightBlockedError);
+import { decodeServiceUnit, isExactServiceVersion } from "./serviceProtocol.ts";
 
 export function resolveServerSelfUpdateCapability(input: {
   readonly desktopManaged: boolean;
@@ -166,7 +153,6 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   const releaseBaseUrl =
     mirror?.feedUrl ??
     Option.getOrUndefined(yield* Config.String(CLI_RELEASE_BASE_URL_ENV).pipe(Config.option));
-  const secrets = yield* ServerSecretStore.ServerSecretStore;
   const installing = yield* Ref.make(false);
 
   yield* pruneRuntimes({ baseDir: serverConfig.baseDir, managed: launcher.managed }).pipe(
@@ -310,54 +296,6 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       return { targetVersion, method: "boot-service" as const, updateId };
     }).pipe(Effect.onError(() => (stageOnly ? Effect.void : Ref.set(installing, false))));
   });
-
-  const channel = cliReleaseChannelOf(packageJson.version);
-  if (
-    capability === "boot-service" &&
-    launcher.protocol !== undefined &&
-    serverConfig.devUrl === undefined &&
-    channel !== "preview" &&
-    managedUpdateRefusal(policy.document, channel) === undefined
-  ) {
-    let staged: string | undefined;
-    // A refused runtime is deleted, so staging it again would download it every hour.
-    let refused: string | undefined;
-    const stageLatest = Effect.fn("cloud.server_self_update.stage_latest")(function* () {
-      if ((yield* readAlwaysOn(secrets)) !== true) return;
-      if (yield* Ref.get(installing)) return;
-      const targetVersion = yield* mirror === undefined
-        ? resolveNewestVersion(channel)
-        : resolveMirrorVersion(mirror, channel);
-      if (
-        !isExactServiceVersion(targetVersion) ||
-        targetVersion === refused ||
-        compareExactServiceVersions(targetVersion, staged ?? packageJson.version) <= 0
-      )
-        return;
-      yield* update({ targetVersion, stageOnly: true }).pipe(
-        Effect.tapError((error) =>
-          Effect.sync(() => {
-            if (isPreflightBlocked(error.cause)) refused = targetVersion;
-          }),
-        ),
-      );
-      staged = targetVersion;
-      yield* Effect.logInfo("Server update ready to install.", { targetVersion });
-      // A long-running nightly service can see many releases between restarts.
-      if (!(yield* Ref.get(installing))) {
-        yield* pruneRuntimes({ baseDir: serverConfig.baseDir, managed: true, staged });
-      }
-    });
-    yield* forkParked(
-      stageLatest().pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("Could not stage a server update.", { reason: error.message }),
-        ),
-        Effect.repeat(Schedule.spaced("1 hour")),
-        Effect.delay("1 minute"),
-      ),
-    );
-  }
 
   return ServerSelfUpdate.of({
     update,
