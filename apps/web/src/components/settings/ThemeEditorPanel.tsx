@@ -16,7 +16,7 @@ import {
   THEME_FILE_VERSION,
   createVividThemeColors,
   getCustomThemes,
-  getStandardThemeColors,
+  getStandardPaintedThemeColors,
   getThemeColorsForMode,
   getThemeModes,
   installCustomTheme,
@@ -268,7 +268,7 @@ type ThemeEditorColors = ThemeColors;
 type ThemeEditorColorsByAppearance = Record<ThemeAppearance, ThemeEditorColors>;
 
 function getThemeEditorDefaults(appearance: ThemeAppearance): ThemeEditorColors {
-  return { ...getStandardThemeColors(appearance) };
+  return { ...getStandardPaintedThemeColors(appearance) };
 }
 
 function getThemeEditorColorsByAppearance(): ThemeEditorColorsByAppearance {
@@ -290,7 +290,7 @@ function getManagedEditorColors(
   appearance: ThemeAppearance,
   colors: ThemeEditorColors,
 ): ThemeEditorColors {
-  const defaults = getStandardThemeColors(appearance);
+  const defaults = getStandardPaintedThemeColors(appearance);
   return createVividThemeColors(
     appearance,
     isThemeEditorColor(colors.canvas) ? colors.canvas : defaults.canvas,

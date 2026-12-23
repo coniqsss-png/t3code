@@ -78,7 +78,6 @@ export { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME, T3_CHAT_THEME, THEME
 export type { ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeVariants };
 export {
   createVividThemeColors,
-  getStandardThemeColors,
   isThemeColor,
   themeColorToHex,
   toCanonicalThemeColor,
@@ -463,15 +462,55 @@ function legacyThemeMode(theme: ThemePreference): ThemeAppearance | null {
   return theme === LEGACY_T3_CHAT_DARK_THEME_ID ? "dark" : null;
 }
 
-// index.css paints the light bubble a step darker than the shared palette mobile uses.
+// index.css paints the default web theme; keep chip contrast on those surfaces.
 const STANDARD_WEB_PAINTED_COLORS: Record<ThemeAppearance, Partial<ThemeColors>> = {
-  light: { messageSurface: "#ebebed" },
-  dark: { canvas: "#000000", messageSurface: "#1e1e1e" },
+  light: {
+    canvas: "#faf9f5",
+    chrome: "#faf9f5",
+    surface: "#ffffff",
+    surfaceRaised: "#ffffff",
+    text: "#141413",
+    textMuted: "#6b6a64",
+    border: "#e5e2d9",
+    accent: "#d97757",
+    messageSurface: "#f0eee6",
+    messageForeground: "#141413",
+    messageAction: "#d97757",
+    sidebar: "#f0eee6",
+    codeBackground: "#f5f4ef",
+  },
+  dark: {
+    canvas: "#262624",
+    chrome: "#262624",
+    surface: "#30302e",
+    surfaceRaised: "#30302e",
+    text: "#ecebe4",
+    textMuted: "#9c9a92",
+    border: "#3d3d3a",
+    accent: "#d97757",
+    messageSurface: "#30302e",
+    messageForeground: "#ecebe4",
+    messageAction: "#d97757",
+    sidebar: "#1b1b19",
+    codeBackground: "#1f1f1d",
+  },
 };
 
+let standardPaintedLightThemeColors: ThemeColors | undefined;
+let standardPaintedDarkThemeColors: ThemeColors | undefined;
+
 /** The standard theme as index.css paints it, for solves that measure the page. */
-function getStandardPaintedThemeColors(appearance: ThemeAppearance): ThemeColors {
-  return { ...getStandardThemeColors(appearance), ...STANDARD_WEB_PAINTED_COLORS[appearance] };
+export function getStandardPaintedThemeColors(appearance: ThemeAppearance): ThemeColors {
+  if (appearance === "dark") {
+    return (standardPaintedDarkThemeColors ??= {
+      ...getStandardThemeColors(appearance),
+      ...STANDARD_WEB_PAINTED_COLORS.dark,
+    });
+  }
+  return (standardPaintedLightThemeColors ??= {
+    ...getStandardThemeColors(appearance),
+    ...STANDARD_WEB_PAINTED_COLORS.light,
+  });
 }
 
 /** A chip kind's per-theme contrast-solved lightness with `color`'s hue and chroma. */

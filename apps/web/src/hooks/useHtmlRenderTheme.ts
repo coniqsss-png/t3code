@@ -8,7 +8,7 @@ import { appearanceFontStack } from "../appearanceFonts";
 import { environmentPresentations } from "../state/presentation";
 import { previewEnvironment } from "../state/preview";
 import {
-  getStandardThemeColors,
+  getStandardPaintedThemeColors,
   getThemeColorsForMode,
   getThemeDefinition,
   resolveThemeHalf,
@@ -28,7 +28,7 @@ function resolveActiveThemeColors(
 ) {
   const definition = getThemeDefinition(resolveThemeHalf(theme, halves, appearance));
   return definition === null
-    ? getStandardThemeColors(appearance)
+    ? getStandardPaintedThemeColors(appearance)
     : (getThemeColorsForMode(definition, appearance) ?? definition.colors);
 }
 
@@ -38,7 +38,7 @@ export function useHtmlRenderTheme() {
   const colors = useSyncExternalStore(
     subscribeToCustomThemes,
     () => resolveActiveThemeColors(theme, themeHalves, resolvedTheme),
-    () => getStandardThemeColors(resolvedTheme),
+    () => getStandardPaintedThemeColors(resolvedTheme),
   );
   const sans = useClientSettings((settings) => settings.fontFamilySans);
   const mono = useClientSettings((settings) => settings.fontFamilyCode);
