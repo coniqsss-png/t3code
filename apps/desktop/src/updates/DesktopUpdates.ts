@@ -21,7 +21,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
-import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -30,15 +29,12 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { msg } from "gt-i18n";
 
-import * as DesktopAlwaysOn from "../backend/DesktopAlwaysOn.ts";
 import * as DesktopBackendManager from "../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
-import * as DesktopNetworkCost from "../app/DesktopNetworkCost.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
-import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { m, onLocaleChange } from "../i18n/messages.ts";
@@ -69,9 +65,6 @@ import {
 
 const CHANNEL_CHANGE_RETRY_DELAY = Duration.seconds(1);
 const CHANNEL_CHANGE_RETRIES = 30;
-const AUTO_UPDATE_STARTUP_DELAY = "15 seconds";
-const AUTO_UPDATE_POLL_INTERVAL = "1 hour";
-const AUTO_UPDATE_RETRY_DELAY = "2 minutes";
 const DOWNLOAD_RETRY_DELAY_MS = 24 * 60 * 60_000;
 const DOWNLOAD_HISTORY_LIMIT = 8;
 const UPDATE_CHECK_WAIT = Duration.seconds(90);
@@ -425,9 +418,6 @@ export const make = Effect.gen(function* () {
   const sshEnvironment = yield* DesktopSshEnvironment.DesktopSshEnvironment;
   const desktopState = yield* DesktopState.DesktopState;
   const electronUpdater = yield* ElectronUpdater.ElectronUpdater;
-  const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
-  const alwaysOn = yield* DesktopAlwaysOn.DesktopAlwaysOn;
-  const networkCost = yield* DesktopNetworkCost.DesktopNetworkCost;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -445,7 +435,6 @@ export const make = Effect.gen(function* () {
   const lastCheckFailedRef = yield* Ref.make(false);
   const lastLoggedDownloadMilestoneRef = yield* Ref.make(-1);
   const notAppliedVersionRef = yield* Ref.make(Option.none<string>());
-  let previousInstallTarget: string | undefined;
   const downloadedFileRef = yield* Ref.make(Option.none<string>());
   // The release a track switch's database check cleared. A build crosses to another track only
   // through such a switch, and never below that release: version order alone cannot tell whether
@@ -1279,74 +1268,7 @@ export const make = Effect.gen(function* () {
     };
   });
 
-  // A check can fire before the network is back, as right after a wake. It gets one retry.
-  const pollForUpdates = Effect.fn("desktop.updates.pollForUpdates")(function* (
-    poller: DesktopUpdatePollerError["poller"],
-  ) {
-    if (!(yield* checkForUpdates(poller))) return;
-    if (yield* Ref.get(lastCheckFailedRef)) {
-      yield* Effect.sleep(AUTO_UPDATE_RETRY_DELAY);
-      if (!(yield* Ref.get(lastCheckFailedRef))) return;
-      if (!(yield* checkForUpdates(`${poller}-retry`)) || (yield* Ref.get(lastCheckFailedRef)))
-        return;
-    }
-    const state = yield* Ref.get(updateStateRef);
-    if (state.status !== "available" || state.availableVersion === previousInstallTarget) return;
-    // The offer stays on screen, so the user can still download it by hand.
-    if (!(yield* alwaysOn.isAlwaysOn())) {
-      yield* logUpdaterInfo("skipping background download on a machine that is not always on", {
-        version: state.availableVersion,
-      });
-      return;
-    }
-    if (yield* networkCost.isMetered()) {
-      yield* logUpdaterInfo("skipping background download on a metered network", {
-        version: state.availableVersion,
-      });
-      return;
-    }
-    yield* downloadAvailableUpdate("background");
-  });
-
-  const forkPoller = (
-    poller: DesktopUpdatePollerError["poller"],
-    schedule: (poll: Effect.Effect<void>) => Effect.Effect<unknown>,
-  ) =>
-    schedule(pollForUpdates(poller)).pipe(
-      Effect.catchCause((cause) => {
-        if (Cause.hasInterruptsOnly(cause)) {
-          return Effect.void;
-        }
-        const error = new DesktopUpdatePollerError({ poller, cause });
-        return logUpdaterError(error.message, {
-          errorTag: error._tag,
-          cause: describeUpdateErrorCause(error.cause),
-          poller: error.poller,
-        });
-      }),
-      Effect.forkScoped,
-    );
-
-  const startUpdatePollers: Effect.Effect<void, never, Scope.Scope> = Effect.gen(function* () {
-    yield* forkPoller("startup", (poll) =>
-      Effect.sleep(AUTO_UPDATE_STARTUP_DELAY).pipe(Effect.andThen(poll)),
-    );
-    yield* forkPoller("poll", (poll) =>
-      Effect.sleep(AUTO_UPDATE_POLL_INTERVAL).pipe(Effect.andThen(poll), Effect.forever),
-    );
-    // A machine that slept through releases checks when it wakes, not at the next interval.
-    const resumes = yield* Queue.sliding<void>(1);
-    yield* powerMonitor.onSimpleEvent("resume", () => {
-      Queue.offerUnsafe(resumes, undefined);
-    });
-    yield* forkPoller("resume", (poll) =>
-      Queue.take(resumes).pipe(
-        Effect.andThen(Effect.sleep(AUTO_UPDATE_STARTUP_DELAY)),
-        Effect.andThen(poll),
-        Effect.forever,
-      ),
-    );
-  }).pipe(Effect.withSpan("desktop.updates.startPollers"));
+  const startUpdatePollers: Effect.Effect<void, never, Scope.Scope> = Effect.void;
 
   const handleUpdateAvailable = Effect.fn("desktop.updates.handleUpdateAvailable")(function* (
     raw: unknown,
@@ -1590,7 +1512,6 @@ export const make = Effect.gen(function* () {
 
       const notAppliedInstall = yield* readNotAppliedInstall;
       // During the install grace period the old app may still be running.
-      previousInstallTarget = Option.getOrUndefined(notAppliedInstall.version);
       if (Option.isSome(notAppliedInstall.version)) {
         if (notAppliedInstall.pendingMs === 0) {
           yield* flagNotAppliedInstall(notAppliedInstall.version.value);
@@ -1638,6 +1559,9 @@ export const make = Effect.gen(function* () {
           Option.orElse(disabledReason, () => channelBlockedReason(settings.updateChannel)),
         ),
       );
+      if (!mockUpdates) {
+        return;
+      }
       if (Option.isSome(disabledReason)) {
         // The menu loads the saved language after the updater publishes its initial state.
         const refreshMessage = Effect.gen(function* () {

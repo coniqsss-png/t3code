@@ -352,15 +352,10 @@ export function LicenseDetailScreen() {
   );
 }
 
-const LEGAL_URL = "https://t3.codes/legal";
+const LEGAL_URL = "";
 
-// apps/mobile's legal-document-url allow list: the legal index and the pages it links to.
-const LEGAL_DOCUMENT_URLS = [
-  LEGAL_URL,
-  "https://t3.codes/privacy-policy",
-  "https://t3.codes/terms-of-service",
-  "https://t3.codes/security-policy",
-];
+// Local-only fork: official legal pages are not opened.
+const LEGAL_DOCUMENT_URLS: ReadonlyArray<string> = [];
 
 function isLegalDocumentUrl(value: string): boolean {
   if (!URL.canParse(value)) return false;
