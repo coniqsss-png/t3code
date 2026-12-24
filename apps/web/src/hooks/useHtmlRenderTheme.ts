@@ -1,9 +1,14 @@
 import { HTML_RENDER_DEFAULT_FONTS, htmlRenderTheme } from "@t3tools/shared/htmlRender";
+import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
 import { useSyncExternalStore } from "react";
 
 import { appearanceFontStack } from "../appearanceFonts";
+import { environmentPresentations } from "../state/presentation";
+import { previewEnvironment } from "../state/preview";
 import {
-  getStandardThemeColors,
+  getStandardPaintedThemeColors,
   getThemeColorsForMode,
   getThemeDefinition,
   resolveThemeHalf,
@@ -23,7 +28,7 @@ function resolveActiveThemeColors(
 ) {
   const definition = getThemeDefinition(resolveThemeHalf(theme, halves, appearance));
   return definition === null
-    ? getStandardThemeColors(appearance)
+    ? getStandardPaintedThemeColors(appearance)
     : (getThemeColorsForMode(definition, appearance) ?? definition.colors);
 }
 
@@ -33,7 +38,7 @@ export function useHtmlRenderTheme() {
   const colors = useSyncExternalStore(
     subscribeToCustomThemes,
     () => resolveActiveThemeColors(theme, themeHalves, resolvedTheme),
-    () => getStandardThemeColors(resolvedTheme),
+    () => getStandardPaintedThemeColors(resolvedTheme),
   );
   const sans = useClientSettings((settings) => settings.fontFamilySans);
   const mono = useClientSettings((settings) => settings.fontFamilyCode);
@@ -47,4 +52,18 @@ export function useHtmlRenderTheme() {
       mono: appearanceFontStack(mono, HTML_RENDER_DEFAULT_FONTS.mono),
     },
   );
+}
+
+const htmlPreviewThemeEnabledAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(environmentPresentations.serverConfigsAtom).get(environmentId)?.environment.capabilities
+        .htmlPreviewTheme === true,
+  ).pipe(Atom.withLabel(`html-preview-theme:enabled:${environmentId}`)),
+);
+
+export function useThreadHtmlPreviewTheme(threadRef: ScopedThreadRef) {
+  const theme = useHtmlRenderTheme();
+  const enabled = useAtomValue(htmlPreviewThemeEnabledAtom(threadRef.environmentId));
+  useAtomMount(previewEnvironment.htmlPreviewTheme(enabled ? threadRef : null, theme));
 }

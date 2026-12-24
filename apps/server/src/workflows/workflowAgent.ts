@@ -139,10 +139,12 @@ export const settleTurn = Effect.fn("workflow.agent.settle")(function* ({
     }
     const limit = Duration.millis(watch.timeoutMs);
     const left = startedAt + watch.timeoutMs - (yield* Clock.currentTimeMillis);
-    const result = yield* resultOf(watch.quietMs).pipe(
-      Effect.timeoutOption(Duration.millis(Math.max(0, left))),
-    );
-    if (Option.isSome(result)) return result.value;
+    if (left > 0) {
+      const result = yield* resultOf(watch.quietMs).pipe(
+        Effect.timeoutOption(Duration.millis(left)),
+      );
+      if (Option.isSome(result)) return result.value;
+    }
     // A stop that still fails pauses the run, so resuming tries the stop again. A step that
     // returns its failure says the turn may still be running.
     const stopping = agents
@@ -154,17 +156,21 @@ export const settleTurn = Effect.fn("workflow.agent.settle")(function* ({
     const late = `it was not done after ${Duration.format(limit)}`;
     if (stop === "ended") {
       // The turn ended before it could be stopped, maybe long ago, as a run that resumes late
-      // finds it. What it left is the answer when it is one.
-      const ended = yield* resultOf(undefined);
-      if (ended.ending !== "completed" || !watch.owesOutput || ended.output !== undefined) {
-        return ended;
+      // finds it. What it left is the answer when it is one, read in bounded time: the read can
+      // follow a restart continuation that is still running.
+      const read = yield* resultOf(undefined).pipe(Effect.timeoutOption("5 seconds"));
+      if (Option.isSome(read)) {
+        const ended = read.value;
+        if (ended.ending !== "completed" || !watch.owesOutput || ended.output !== undefined) {
+          return ended;
+        }
+        // Stopping the later turn it may answer from could stop someone else's.
+        return {
+          ending: "stopped" as const,
+          detail: `${late}: its turn ended without its result, and the agent may still be at work on its thread`,
+          reply: "",
+        };
       }
-      // Stopping the later turn it may answer from could stop someone else's.
-      return {
-        ending: "stopped" as const,
-        detail: `${late}: its turn ended without its result, and the agent may still be at work on its thread`,
-        reply: "",
-      };
     }
     return {
       ending: "stopped" as const,
@@ -173,7 +179,11 @@ export const settleTurn = Effect.fn("workflow.agent.settle")(function* ({
     };
   });
   return yield* settled.pipe(
-    Effect.map((result): TurnEnd => ({ result })),
+    Effect.map((result): TurnEnd =>
+      result.ending === "unreadable" && watch.onFailure === "pause"
+        ? { lost: result.detail }
+        : { result },
+    ),
     Effect.catch((error) => Effect.succeed<TurnEnd>({ lost: text(error) })),
   );
 });
@@ -262,9 +272,10 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
             turn.turnId,
           ),
         ),
-        Effect.flatMap((turn) =>
-          Effect.map(Clock.currentTimeMillis, (startedAt): AgentTurn => ({ ...turn, startedAt })),
-        ),
+        Effect.zipWith(Clock.currentTimeMillis, (turn, startedAt): AgentTurn => ({
+          ...turn,
+          startedAt,
+        })),
         // No machine, no project, no link: for a step that takes failure as an answer, that is one.
         onFailure === "pause"
           ? identity
@@ -372,11 +383,13 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
     let problem = turn.failed === undefined ? "" : `the agent could not be started: ${turn.failed}`;
     let stopped = false;
     let died = false;
+    let limited = false;
     for (let correction = 0; turn.failed === undefined; correction++) {
       const result = yield* ended(turn, startedAt, round, correction);
       if (result.ending !== "completed") {
         stopped = result.ending === "stopped";
         died = result.ending === "failed";
+        limited = result.usageLimited === true;
         problem = `the agent's turn was ${stopped ? "stopped" : "cut short"}: ${result.detail}`;
         break;
       }
@@ -442,8 +455,8 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
     // A turn that died is not the job's fault the first time: once more, on a thread of its own,
     // or on the same thread for a step that continues one, since only that thread has its project.
     // Anything else is not tried again behind a person's back: one they stopped, one that never
-    // started, or one that did its work and would not give its result, which may have acted.
-    if (round % 2 === 0 && died && !lingers) continue;
+    // started, one a usage limit ended, or one that did its work and would not give its result.
+    if (round % 2 === 0 && died && !lingers && !limited) continue;
     if (onFailure === "return") {
       yield* journaled(
         run,
@@ -474,6 +487,8 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
       // Resuming starts the agent's job again from the top, which is a person's call.
       true,
     );
+    // Odd rounds are retries. Skip the unused one so a manual resume gets its own retry.
+    if (limited && round % 2 === 0) round++;
   }
 });
 

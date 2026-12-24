@@ -1,4 +1,3 @@
-import { Observe } from "expo-observe";
 import { T, useGT } from "gt-react-native";
 import { Component, type ReactNode } from "react";
 import { ScrollView, View } from "react-native";
@@ -68,8 +67,6 @@ export class RenderErrorBoundary extends Component<
   }
 
   override componentDidCatch(error: unknown, info: { componentStack?: string }) {
-    // A caught render error never reaches Observe's global handler.
-    Observe.reportError(error);
     this.setState({ componentStack: info.componentStack });
   }
 
@@ -97,7 +94,7 @@ export function RenderFailureView(
   },
 ) {
   const gt = useGT();
-  const title = props.title ?? gt("This screen couldn't be displayed");
+  const title = props.title ?? gt`This screen couldn't be displayed`;
   return (
     <ScrollView
       className="flex-1 bg-screen"
@@ -116,9 +113,9 @@ export function RenderFailureView(
         {errorDetailsPreview(props.details)}
       </Text>
       <View className="w-full max-w-xs gap-2">
-        <Button label={gt("Try again")} onPress={props.retry} tone="primary" fullWidth />
+        <Button label={gt`Try again`} onPress={props.retry} tone="primary" fullWidth />
         <Button
-          label={gt("Copy details")}
+          label={gt`Copy details`}
           onPress={() => copyTextWithHaptic(props.details, { target: "error details" })}
           fullWidth
         />
