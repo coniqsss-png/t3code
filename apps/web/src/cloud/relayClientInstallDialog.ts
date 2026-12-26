@@ -41,24 +41,9 @@ export type RelayClientInstallDialogState =
 const idleState: RelayClientInstallDialogState = { status: "idle" };
 let state: RelayClientInstallDialogState = idleState;
 let resolveConfirmation: ((confirmed: boolean) => void) | null = null;
-const listeners = new Set<() => void>();
 
 function publish(next: RelayClientInstallDialogState) {
   state = next;
-  for (const listener of listeners) {
-    listener();
-  }
-}
-
-export function readRelayClientInstallDialogState(): RelayClientInstallDialogState {
-  return state;
-}
-
-export function subscribeRelayClientInstallDialog(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
 }
 
 export function requestRelayClientInstallConfirmation(version: string): Promise<boolean> {
@@ -82,21 +67,6 @@ export function requestRelayClientInstallConfirmation(version: string): Promise<
   });
 }
 
-export function respondToRelayClientInstallConfirmation(confirmed: boolean): void {
-  if (state.status !== "confirming" || !resolveConfirmation) {
-    return;
-  }
-
-  const resolve = resolveConfirmation;
-  resolveConfirmation = null;
-  publish(
-    confirmed
-      ? { status: "installing", version: state.version, stage: "checking" }
-      : { status: "closing", view: state },
-  );
-  resolve(confirmed);
-}
-
 export function reportRelayClientInstallProgress(event: RelayClientInstallProgressEvent): void {
   if (state.status !== "installing" || event.type !== "progress") {
     return;
@@ -109,11 +79,5 @@ export function finishRelayClientInstall(): void {
   resolveConfirmation = null;
   if (state.status === "confirming" || state.status === "installing") {
     publish({ status: "closing", view: state });
-  }
-}
-
-export function completeRelayClientInstallDialogClose(): void {
-  if (state.status === "closing") {
-    publish(idleState);
   }
 }

@@ -7000,7 +7000,6 @@
   "97e8846a95676d83": ["Pobrano ", ["percent"], "% · Dotknij, aby anulować"],
   "ad4b2266be8e33a7": ["Postęp pobierania ", ["model"]],
   "9a31254219130c6a": [{ "i": 1, "v": "v" }, " ", { "t": "Text", "i": 2, "c": { "i": 3, "v": "v" } }, " ", "(", { "i": 4, "v": "v" }, "% błędu)"],
-  "ac6e291d0364e865": ["Nie udało się sprawdzić wydań (", ["status"], "). Spróbuj ponownie."],
   "fd5639b545281ae6": "Nie udało się sprawdzić aktualizacji.",
   "caa740edef55246a": "Sprawdzanie aktualizacji przekroczyło czas. Spróbuj ponownie.",
   "843add799b088347": "rozmiar czcionki",
