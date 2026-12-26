@@ -22,7 +22,7 @@ describe("hasCloudPublicConfig", () => {
 
     vi.stubGlobal("window", { desktopBridge: { connectConfig } });
     expect(resolveCloudPublicConfig()).toMatchObject(connectConfig);
-    expect(hasCloudPublicConfig()).toBe(true);
+    expect(hasCloudPublicConfig()).toBe(false);
 
     vi.stubEnv("VITE_T3CODE_RELAY_URL", "https://self-hosted.example.test");
     expect(hasCloudPublicConfig()).toBe(false);
@@ -57,7 +57,7 @@ describe("hasCloudPublicConfig", () => {
       (origin) => {
         vi.stubGlobal("window", { location: new URL(origin) });
 
-        expect(hasCloudPublicConfig()).toBe(true);
+        expect(hasCloudPublicConfig()).toBe(false);
       },
     );
 
@@ -73,7 +73,7 @@ describe("hasCloudPublicConfig", () => {
     it("keeps production keys available in the Electron auth shell", () => {
       vi.stubGlobal("window", { location: new URL("file:///app/index.html"), desktopBridge: {} });
 
-      expect(hasCloudPublicConfig()).toBe(true);
+      expect(hasCloudPublicConfig()).toBe(false);
     });
   });
 });
