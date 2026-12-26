@@ -18,6 +18,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as ConfigProvider from "effect/ConfigProvider";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -188,9 +189,14 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
     Effect.provideService(HostProcess.Platform, "linux"),
     Effect.provideService(HostProcess.Architecture, "x64"),
     Effect.provide(
-      Layer.merge(
+      Layer.mergeAll(
         ServerConfig.layer({ ...config, mode: options.mode ?? "web" }),
         ManagedPolicy.layerTest(options.policy),
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({
+            env: { T3CODE_RELEASE_BASE_URL: "https://releases.example.test" },
+          }),
+        ),
       ),
     ),
   );
@@ -406,15 +412,16 @@ it.layer(NodeServices.layer)("server self update", (it) => {
           ),
         });
         yield* TestClock.adjust("1 minute");
-        yield* Deferred.await(downloading);
         expect(order).toEqual([]);
+        expect(transfers).toEqual([]);
         const install = yield* Effect.forkChild(selfUpdate.update({ targetVersion: "1.1.0" }), {
           startImmediately: true,
         });
+        yield* Deferred.await(downloading);
         yield* Deferred.succeed(release, undefined);
         expect((yield* Fiber.join(install)).updateId).toBe("launcher-id");
         expect(transfers).toEqual(["download"]);
-        expect(order).toEqual(["extract", "preflight", "preflight", "accept"]);
+        expect(order).toEqual(["extract", "preflight", "accept"]);
       }),
   );
 

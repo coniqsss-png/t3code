@@ -3,7 +3,6 @@ import * as Schema from "effect/Schema";
 
 import { compareSemverVersions } from "./semver.ts";
 
-export const CLI_RELEASES_PAGE_URL = "";
 export const CLI_RELEASE_CHECKSUMS_FILE = "SHA256SUMS";
 export const CLI_RELEASE_BASE_URL_ENV = "T3CODE_RELEASE_BASE_URL";
 
@@ -51,7 +50,10 @@ export function cliReleaseDownloadBaseUrl(
 }
 
 /** `segments` added to `baseUrl`'s path, keeping its query, such as a signed mirror URL's token. */
-export function releaseAssetUrl(baseUrl: string, ...segments: ReadonlyArray<string>): string {
+function releaseAssetUrl(baseUrl: string, ...segments: ReadonlyArray<string>): string {
+  if (baseUrl.trim() === "") {
+    throw new Error("No release download URL is configured.");
+  }
   const url = new URL(baseUrl);
   url.pathname = [url.pathname.replace(/\/+$/, ""), ...segments.map(encodeURIComponent)].join("/");
   return url.toString();
@@ -104,21 +106,6 @@ export function desktopUpdateChannelOf(version: string): "latest" | "nightly" {
 
 export function desktopDownloadPage(channel: "latest" | "nightly"): string {
   return channel === "nightly" ? "" : "";
-}
-
-/**
- * The update feed file a desktop app on this platform reads, which an update mirror publishes at
- * its root beside the release's CLI archives.
- */
-export function updateFeedFileName(
-  channel: "latest" | "nightly",
-  platform: NodeJS.Platform,
-  arch: string,
-): string {
-  if (platform === "darwin") return `${channel}-mac.yml`;
-  if (platform === "linux")
-    return arch === "arm64" ? `${channel}-linux-arm64.yml` : `${channel}-linux.yml`;
-  return `${channel}.yml`;
 }
 
 /** Whether a track switch may install `found` after its database check cleared `checked`: any build

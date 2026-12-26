@@ -3,42 +3,15 @@
 // only the hosts the user selected, and a background sync never raises anything.
 
 import {
-  AuthSettingsWriteScope,
-  type AuthSessionState,
   type EnvironmentId,
   isTelemetryTierBelow,
   lowerTelemetryTier,
-  type ServerConfig,
   type ServerSetTelemetryTierInput,
   type ServerTelemetryStatus,
-  sessionGrantsScope,
   type TelemetryTier,
 } from "@t3tools/contracts";
-import { msg } from "gt-react";
 import * as DateTime from "effect/DateTime";
-import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
-
-import type { EnvironmentPresentation } from "@t3tools/client-runtime/connection";
-import { type AtomCommand, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-
-export const TIERS = ["off", "minimal", "full"] as const satisfies ReadonlyArray<TelemetryTier>;
-
-export const TIER_LABELS = {
-  off: msg({ context: "telemetry level" })`Off`,
-  minimal: msg({ context: "telemetry level" })`Minimal`,
-  full: msg({ context: "telemetry level" })`Full`,
-};
-
-export const TIER_DESCRIPTIONS = {
-  off: msg("Sends no usage data, error reports or diagnostics."),
-  minimal: msg("Sends basic usage data, such as the providers and models you use."),
-  full: msg("Also sends error reports, performance data and custom model names."),
-} satisfies Record<TelemetryTier, string>;
-
-/** Shown before telemetry is turned off. */
-export const OFF_CONFIRMATION = msg(
-  "T3 Code is open source. Telemetry tells us how many people use it and which providers and models they use.",
-);
+import { Atom, type AtomRegistry } from "effect/reactivity";
 
 /** A telemetry choice and when the user made it. A default nobody chose has no time. */
 export interface TelemetryChoice {
@@ -69,65 +42,6 @@ export interface TelemetryHost {
   readonly status?: ServerTelemetryStatus | undefined;
 }
 
-function describeTelemetryHost(input: {
-  readonly environmentId: EnvironmentId;
-  readonly label: string;
-  readonly connected: boolean;
-  readonly writable: boolean;
-  readonly serverConfig: Pick<ServerConfig, "environment" | "observability" | "settings"> | null;
-}): TelemetryHost {
-  const { environmentId, label, serverConfig } = input;
-  if (!input.connected || serverConfig === null) return { environmentId, label, state: "offline" };
-  const status = serverConfig.observability.telemetry;
-  if (status === undefined || serverConfig.environment.capabilities.telemetryTiers !== true) {
-    return { environmentId, label, state: "unsupported" };
-  }
-  const { telemetryTier, telemetryTierUpdatedAt } = serverConfig.settings;
-  return {
-    environmentId,
-    label,
-    state: status.lockedBy !== undefined ? "locked" : input.writable ? "editable" : "read_only",
-    choice: { tier: telemetryTier, updatedAt: telemetryTierUpdatedAt },
-    status,
-  };
-}
-
-/** The hosts of a client, from its connections and what each session may change. */
-export const telemetryHostsAtom = (input: {
-  readonly presentationsAtom: Atom.Atom<ReadonlyMap<EnvironmentId, EnvironmentPresentation>>;
-  readonly sessionStateAtom: (
-    environmentId: EnvironmentId,
-  ) => Atom.Atom<AsyncResult.AsyncResult<AuthSessionState, unknown>>;
-}) =>
-  Atom.make((get): ReadonlyArray<TelemetryHost> =>
-    [...get(input.presentationsAtom)].map(([environmentId, presentation]) => {
-      const session = AsyncResult.getOrElse(get(input.sessionStateAtom(environmentId)), () => null);
-      return describeTelemetryHost({
-        environmentId,
-        label: presentation.entry.target.label,
-        connected: presentation.connection.phase === "connected",
-        writable: session !== null && sessionGrantsScope(session, AuthSettingsWriteScope),
-        serverConfig: presentation.serverConfig,
-      });
-    }),
-  );
-
-/** Writes a tier to a host and answers the tier the host then has saved, or undefined on failure. */
-export const telemetryHostWriter =
-  (
-    registry: AtomRegistry.AtomRegistry,
-    command: AtomCommand<
-      { readonly environmentId: EnvironmentId; readonly input: ServerSetTelemetryTierInput },
-      ServerTelemetryStatus,
-      unknown
-    >,
-  ) =>
-  (environmentId: EnvironmentId, input: ServerSetTelemetryTierInput) =>
-    runAtomCommand(registry, command, { environmentId, input }, { reportFailure: false }).then(
-      (result) => (AsyncResult.isSuccess(result) ? result.value.configuredTier : undefined),
-      () => undefined,
-    );
-
 /** Editable hosts where `tier` collects more than their saved choice. Each needs the user's yes. */
 function hostsRaisedBy(
   tier: TelemetryTier,
@@ -147,10 +61,6 @@ function hostsRaisedBy(
  */
 export const fullTelemetryTargets = (hosts: ReadonlyArray<TelemetryHost>) =>
   hostsRaisedBy("full", hosts).filter((host) => host.status?.paused !== true);
-
-/** The hosts a review of `tier` offers to raise. Full never raises a paused host. */
-export const reviewedRaises = (tier: TelemetryTier, hosts: ReadonlyArray<TelemetryHost>) =>
-  tier === "full" ? fullTelemetryTargets(hosts) : hostsRaisedBy(tier, hosts);
 
 /**
  * The raised hosts a review selects at first. None when the user lowers this device, because a

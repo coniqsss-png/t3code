@@ -6531,7 +6531,6 @@
   "97e8846a95676d83": [["percent"], "% descargado · Toca para cancelar"],
   "ad4b2266be8e33a7": ["Progreso de la descarga de ", ["model"]],
   "9a31254219130c6a": [{ "i": 1, "v": "v" }, " ", { "t": "Text", "i": 2, "c": { "i": 3, "v": "v" } }, " ", "(", { "i": 4, "v": "v" }, "% de error)"],
-  "ac6e291d0364e865": ["No se pudieron comprobar las versiones (", ["status"], "). Inténtalo de nuevo."],
   "fd5639b545281ae6": "No se pudo buscar actualizaciones.",
   "caa740edef55246a": "Se agotó el tiempo de búsqueda de actualizaciones. Inténtalo de nuevo.",
   "843add799b088347": "tamaño de fuente",

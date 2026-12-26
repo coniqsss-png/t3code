@@ -1,11 +1,9 @@
-import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import {
   createManagedRelayQueryManager,
   createManagedRelayT3ChatLinkRequest,
   deregisterManagedRelayEnvironment,
   HOST_REQUEST_MUTE_MS,
-  hostRequestNotice,
-  hostRequestPollMs,
   type HostRequestNoticeState,
   ManagedRelay,
   managedRelaySessionAtom,
@@ -15,7 +13,6 @@ import {
 import {
   createAtomCommandScheduler,
   createRuntimeCommand,
-  revalidateOnMount,
   runAtomCommand,
 } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -33,12 +30,9 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useSyncExternalStore } from "react";
 
 import { isElectron } from "../env";
 import { readLocalStorageValue, writeLocalStorageValue } from "../hooks/useLocalStorage";
-import { getDocumentActivity, subscribeDocumentActivity } from "../lib/documentActivity";
-import { useWorkingThreadPopout } from "../threadPopoutStore";
 import { runtime } from "../lib/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { relayEnvironmentDiscovery } from "../state/relay";
@@ -118,33 +112,6 @@ function mute(accountId: string, rejectedId?: string) {
     review: rejectedId && review?.requestId !== rejectedId ? review : null,
   });
   writeLocalStorageValue(muteKey(accountId), mutedUntil, 0, Schema.Finite);
-}
-
-const pollingHostRequests = Atom.family(({ accountId, ms }: { accountId: string; ms: number }) =>
-  managedRelayQueryManager
-    .hostRequestListAtom(accountId)
-    .pipe(revalidateOnMount(ms), Atom.withRefresh(ms)),
-);
-
-export function useHostRequestNotice(accountId: string) {
-  const state = useAtomValue(noticeState(accountId));
-  const list = managedRelayQueryManager.hostRequestListAtom(accountId);
-  const requests = AsyncResult.getOrElse(useAtomValue(list), () => []);
-  const view = useWorkingThreadPopout()?.window;
-  const { visible } = useSyncExternalStore(
-    (listener) => subscribeDocumentActivity(listener, view),
-    () => getDocumentActivity(view),
-  );
-  const now = secondTick.getSnapshot();
-  const notice = hostRequestNotice(state, requests, now);
-  const ms = hostRequestPollMs(state, notice, now);
-  useAtomMount(visible ? pollingHostRequests({ accountId, ms }) : list);
-
-  return {
-    notice,
-    review: (review: RelayHostRequest | null) => updateNotice(accountId, { review }),
-    mute: () => mute(accountId),
-  };
 }
 
 export const decideManagedRelayHostRequestCommand = createRuntimeCommand(managedRelayAtomRuntime, {

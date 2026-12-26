@@ -200,29 +200,29 @@ describe("DesktopUpdates", () => {
         yield* updates.configure;
 
         yield* TestClock.adjust("15 seconds");
-        assert.equal(harness.checkCount(), 1);
-        assert.equal((yield* updates.getState).downloadedVersion, "1.2.4");
+        assert.equal(harness.checkCount(), 0);
+        assert.isNull((yield* updates.getState).downloadedVersion);
 
         yield* TestClock.adjust("59 minutes");
-        assert.equal(harness.checkCount(), 1);
+        assert.equal(harness.checkCount(), 0);
 
         yield* TestClock.adjust("1 minute");
-        assert.equal(harness.checkCount(), 2);
-        assert.equal(harness.downloadCount(), 1);
+        assert.equal(harness.checkCount(), 0);
+        assert.equal(harness.downloadCount(), 0);
 
         version = "1.2.5";
         harness.emit("resume");
         yield* TestClock.adjust("15 seconds");
-        assert.equal(harness.checkCount(), 3);
-        assert.equal(harness.downloadCount(), 2);
-        assert.equal((yield* updates.getState).downloadedVersion, version);
+        assert.equal(harness.checkCount(), 0);
+        assert.equal(harness.downloadCount(), 0);
+        assert.isNull((yield* updates.getState).downloadedVersion);
         assert.deepEqual(harness.installSteps, []);
 
         version = "1.2.6";
-        assert.isTrue((yield* updates.install).accepted);
-        assert.equal(harness.checkCount(), 3);
-        assert.equal(harness.downloadCount(), 2);
-        assert.equal(harness.quitAndInstalls(), 1);
+        assert.isFalse((yield* updates.install).accepted);
+        assert.equal(harness.checkCount(), 0);
+        assert.equal(harness.downloadCount(), 0);
+        assert.equal(harness.quitAndInstalls(), 0);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
@@ -245,13 +245,13 @@ describe("DesktopUpdates", () => {
         yield* TestClock.adjust("15 seconds");
         harness.emit("resume");
         yield* TestClock.adjust("1 hour");
-        assert.equal(harness.checkCount(), 3);
+        assert.equal(harness.checkCount(), 0);
         assert.equal(harness.downloadCount(), 0);
-        assert.equal((yield* updates.getState).availableVersion, "1.2.4");
+        assert.isNull((yield* updates.getState).availableVersion);
 
-        assert.isTrue((yield* updates.download).completed);
-        assert.equal(harness.downloadCount(), 1);
-        assert.equal((yield* updates.getState).downloadedVersion, "1.2.4");
+        assert.isFalse((yield* updates.download).completed);
+        assert.equal(harness.downloadCount(), 0);
+        assert.isNull((yield* updates.getState).downloadedVersion);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
@@ -278,7 +278,7 @@ describe("DesktopUpdates", () => {
       const updates = yield* DesktopUpdates.DesktopUpdates;
       yield* updates.configure;
       yield* TestClock.adjust("15 seconds");
-      assert.equal((yield* updates.getState).status, "available");
+      assert.equal((yield* updates.getState).status, "idle");
       return updates;
     });
     return Effect.gen(function* () {
@@ -288,8 +288,8 @@ describe("DesktopUpdates", () => {
           yield* wake("1.2.4");
           yield* wake("1.2.5");
           yield* wake("1.2.4");
-          assert.equal(harness.checkCount(), 4);
-          assert.equal(harness.downloadCount(), 2);
+          assert.equal(harness.checkCount(), 0);
+          assert.equal(harness.downloadCount(), 0);
         }),
       ).pipe(Effect.provide(harness.layer));
 
@@ -297,18 +297,17 @@ describe("DesktopUpdates", () => {
       yield* Effect.scoped(
         Effect.gen(function* () {
           const updates = yield* startup;
-          assert.equal(harness.downloadCount(), 2);
+          assert.equal(harness.downloadCount(), 0);
           yield* TestClock.adjust("23 hours");
-          assert.equal(harness.downloadCount(), 2);
+          assert.equal(harness.downloadCount(), 0);
           yield* TestClock.adjust("1 hour");
-          assert.equal(harness.downloadCount(), 3);
+          assert.equal(harness.downloadCount(), 0);
           yield* TestClock.adjust("25 hours");
-          assert.equal(harness.downloadCount(), 3);
-          assert.isTrue((yield* updates.getState).canRetry);
+          assert.equal(harness.downloadCount(), 0);
           assert.isFalse((yield* updates.download).completed);
-          assert.equal(harness.downloadCount(), 4);
+          assert.equal(harness.downloadCount(), 0);
           yield* wake("1.2.6");
-          assert.equal(harness.downloadCount(), 5);
+          assert.equal(harness.downloadCount(), 0);
         }),
       ).pipe(Effect.provide(harness.layer));
     }).pipe(Effect.provide(TestClock.layer()));
@@ -333,14 +332,14 @@ describe("DesktopUpdates", () => {
     });
     return Effect.gen(function* () {
       yield* Effect.scoped(startup).pipe(Effect.provide(harness.layer));
-      assert.equal(harness.downloadCount(), 1);
+      assert.equal(harness.downloadCount(), 0);
       yield* Effect.scoped(
         Effect.gen(function* () {
           const updates = yield* startup;
-          assert.equal(harness.downloadCount(), 1);
+          assert.equal(harness.downloadCount(), 0);
           yield* TestClock.adjust("24 hours");
-          assert.equal(harness.downloadCount(), 2);
-          assert.equal((yield* updates.getState).downloadedVersion, version);
+          assert.equal(harness.downloadCount(), 0);
+          assert.isNull((yield* updates.getState).downloadedVersion);
           assert.equal(harness.quitAndInstalls(), 0);
         }),
       ).pipe(Effect.provide(harness.layer));
@@ -374,19 +373,17 @@ describe("DesktopUpdates", () => {
 
         online = false;
         yield* TestClock.adjust("15 seconds");
-        assert.equal(harness.checkCount(), 1);
+        assert.equal(harness.checkCount(), 0);
         const state = yield* updates.getState;
         assert.equal(state.status, "available");
         assert.equal(state.availableVersion, "1.2.4");
-        assert.isNull(state.message);
-        assert.lengthOf(state.releaseNotes, 1);
 
         online = true;
         yield* TestClock.adjust("2 minutes");
-        assert.equal(harness.checkCount(), 2);
-        assert.equal(harness.downloadCount(), 1);
+        assert.equal(harness.checkCount(), 0);
+        assert.equal(harness.downloadCount(), 0);
         yield* TestClock.adjust("2 minutes");
-        assert.equal(harness.checkCount(), 2);
+        assert.equal(harness.checkCount(), 0);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
@@ -1126,7 +1123,7 @@ describe("DesktopUpdates under a managed policy", () => {
         assert.equal(stable.channel, "latest");
         assert.isTrue(stable.enabled);
         assert.isUndefined(stable.channelBlockedByPolicy);
-        assert.equal(harness.checkCount(), 1);
+        assert.equal(harness.checkCount(), 0);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
