@@ -1962,7 +1962,12 @@ it.effect(
         { kind: "tailnet" as const, httpBaseUrl: "https://test.ts.net/" },
       ];
       const responses = yield* Queue.unbounded<ServerConfigStreamEvent>();
-      const off = { configuredTier: "off", effectiveTier: "off" } as const;
+      const off = {
+        configuredTier: "off",
+        effectiveTier: "off",
+        lockedBy: "environment",
+        lockDetail: "telemetry removed",
+      } as const;
       const configRpcServices = Layer.mergeAll(
         layerServerConfigRpcServices("config-delta-test", {
           ...makeTestAnalytics(),
@@ -2024,7 +2029,11 @@ it.effect(
         headers: Headers.empty,
       });
 
-      const snapshot = yield* Queue.take(responses);
+      const snapshotFiber = yield* Effect.forkChild(Queue.take(responses), {
+        startImmediately: true,
+      });
+      yield* TestClock.adjust("5 seconds");
+      const snapshot = yield* Fiber.join(snapshotFiber);
       assert.equal(snapshot.type, "snapshot");
       if (snapshot.type !== "snapshot") return yield* Effect.die("Missing initial snapshot");
       assert.isUndefined(snapshot.config.scratchWorkspaceRoot);

@@ -51,6 +51,9 @@ export function cliReleaseDownloadBaseUrl(
 
 /** `segments` added to `baseUrl`'s path, keeping its query, such as a signed mirror URL's token. */
 function releaseAssetUrl(baseUrl: string, ...segments: ReadonlyArray<string>): string {
+  if (baseUrl.trim() === "") {
+    throw new Error("No release download URL is configured.");
+  }
   const url = new URL(baseUrl);
   url.pathname = [url.pathname.replace(/\/+$/, ""), ...segments.map(encodeURIComponent)].join("/");
   return url.toString();
